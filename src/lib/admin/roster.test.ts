@@ -45,6 +45,7 @@ function seed() {
   watch("passed", "l1", 0, 600, daysAgo(2)); watch("passed", "l2", 0, 600, daysAgo(2)); attempt("passed", 1, true);
   user("nointake", "", null, daysAgo(5));                                              // intake incomplete
   user("noname", "", daysAgo(5)); enroll("noname");                                     // can't certify
+  user("mono", "Maria", daysAgo(5));                                                    // last name missing
   return t;
 }
 
@@ -62,6 +63,7 @@ describe("buildRoster", () => {
       passed: ["passed_no_cert"],
       nointake: ["intake_incomplete"],
       noname: ["never_started", "no_legal_name"],
+      mono: ["name_incomplete"],
     });
   });
 
@@ -81,7 +83,7 @@ describe("buildRoster", () => {
     const { db } = seed();
     const rows = await buildRoster(db, { now: NOW, withMailing: false });
     const ids = (q: string) => applyRosterFilter(rows, parseRosterFilter(new URLSearchParams(q)), NOW).map((r) => r.id);
-    expect(ids("view=attention").sort()).toEqual(["fail", "nointake", "noname", "passed", "ready", "stall"]);
+    expect(ids("view=attention").sort()).toEqual(["fail", "mono", "nointake", "noname", "passed", "ready", "stall"]);
     expect(ids("view=exam_ready").sort()).toEqual(["fail", "ready"]);
     expect(ids("view=never_started").sort()).toEqual(["fresh", "noname"]);
     expect(ids("q=stalled")).toEqual(["stall"]);

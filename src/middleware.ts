@@ -161,8 +161,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return redirect("/intake", 302);
   }
 
-  // Already signed in and fully onboarded? Skip the login page.
-  if (locals.user && locals.user.intakeCompletedAt && path === "/login") {
+  // Already signed in and fully onboarded? Skip the login page, and never
+  // re-run intake (it's a one-time signup step; names are edited from the
+  // dashboard via /api/account/name).
+  if (locals.user && locals.user.intakeCompletedAt && (path === "/login" || path === "/intake")) {
     return redirect("/dashboard", 302);
   }
 

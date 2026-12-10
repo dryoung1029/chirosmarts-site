@@ -16,6 +16,14 @@
 | Plan | **Approved** 2026-06-10 with adjustments (folded in below) |
 | Git model | **`main` is the Cloudflare production branch and auto-deploys on push** (Pages is Git-connected). Work happens on feature branches (`claude/charming-faraday-ixrhmb`, milestone branches) and is merged/fast-forwarded into `main` to ship. (`main` was historically stale while prod tracking drifted to `blissful-archimedes`; realigned 2026-06.) |
 
+### Legal name: required first + last, editable (shipped 2026-12)
+A student's certificate printed only a first name because intake had one free-text "Legal name" box.
+- **Intake** now has required **Legal first name** + **Legal last name** (server-validated, live "Your certificate will read: …" preview); stored combined in `users.legal_name` (what certificates snapshot). No new columns: `users` is bare-`select()`ed in the session path, so a column ahead of its migration would break sign-in.
+- **Intake runs once**: completed users are redirected away from `/intake` and `POST /api/intake` (re-running it re-sent the welcome email, re-alerted admins, rebuilt the roadmap, could duplicate a clinic, and reset marketing consent to the pre-ticked box).
+- **Students edit their name** on the dashboard ("Name on your certificate"; opens itself with a warning when blank or one word). **Admins edit it** on the student page (reason required). Both log `legal_name_changed` (old → new, who, why). Issued certificates are snapshots and are never changed; correcting one is **Reissue** (which re-reads the current name). A *certified* student changing their own name emails the admins.
+- **Roster flag "Last name missing?"** (one-word legal name), also in the admin home "Needs attention" box, to find existing affected students.
+- Not done (owner's call): holding automatic certificate issuance until a one-word name is fixed. Rare real single names would then need a manual issue.
+
 ### Security + admin audit pass (shipped 2026-11)
 From the 2026-11 audit; owner approved items 1–6. **Migration 0031** (additive:
 `email_suppressions`, `rate_limits`). All new code degrades safely until it's applied.

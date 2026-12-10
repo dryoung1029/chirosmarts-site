@@ -3,6 +3,7 @@ import Layout from "@/layouts/Layout.astro";
 import Illustration from "@/components/marketing/Illustration.astro";
 import HelpTip from "@/components/HelpTip.astro";
 import BusyOverlay from "@/components/BusyOverlay.astro";
+import { splitLegalName } from "@/lib/legal-name";
 
 const user = Astro.locals.user!; // middleware guarantees a signed-in user here
 const error = Astro.url.searchParams.get("error");
@@ -34,7 +35,10 @@ const paths = [
 ];
 
 const errLower = (error ?? "").toLowerCase();
-const invalidLegal = errLower.includes("legal name");
+const invalidFirst = errLower.includes("legal first name");
+const invalidLast = errLower.includes("legal last name");
+// Prefill only; see splitLegalName for why it's a best guess.
+const nameParts = splitLegalName(user.legalName || "");
 const invalidClinic = errLower.includes("clinic name");
 const invalidMonth = errLower.includes("birth");
 ---
@@ -69,28 +73,47 @@ const invalidMonth = errLower.includes("birth");
 
     <fieldset class="intake-section">
       <legend>Your name</legend>
-      <label for="legalName">
-        Legal name
+      <p class="muted intake-hint" style="margin-top:0">
+        Printed on your certificate exactly as entered: use the name on your
+        OBCE paperwork.
         <HelpTip label="Why we need your legal name" article="your-certificate">
-          This is printed on your certificate exactly as entered. Use the name
-          you use on OBCE paperwork.
+          Your certificate shows your first and last name together. Both are
+          required so it's complete and matches your OBCE records.
         </HelpTip>
-      </label>
-      <input
-        id="legalName"
-        type="text"
-        name="legalName"
-        required
-        autocomplete="name"
-        spellcheck="false"
-        value={user.legalName || ""}
-        aria-invalid={invalidLegal ? "true" : undefined}
-        aria-describedby="legalName-hint"
-        aria-errormessage={invalidLegal ? "intake-error" : undefined}
-      />
-      <p id="legalName-hint" class="muted intake-hint">
-        As it should appear on your certificate.
       </p>
+      <div class="name-pair">
+        <div>
+          <label for="legalFirstName">Legal first name</label>
+          <input
+            id="legalFirstName"
+            type="text"
+            name="legalFirstName"
+            required
+            maxlength="80"
+            autocomplete="given-name"
+            spellcheck="false"
+            value={nameParts.first}
+            aria-invalid={invalidFirst ? "true" : undefined}
+            aria-errormessage={invalidFirst ? "intake-error" : undefined}
+          />
+        </div>
+        <div>
+          <label for="legalLastName">Legal last name</label>
+          <input
+            id="legalLastName"
+            type="text"
+            name="legalLastName"
+            required
+            maxlength="80"
+            autocomplete="family-name"
+            spellcheck="false"
+            value={nameParts.last}
+            aria-invalid={invalidLast ? "true" : undefined}
+            aria-errormessage={invalidLast ? "intake-error" : undefined}
+          />
+        </div>
+      </div>
+      <p class="muted intake-hint" id="cert-name-preview" aria-live="polite"></p>
 
       <label for="displayName">Preferred name <span class="opt">(optional)</span></label>
       <input
@@ -262,6 +285,8 @@ const invalidMonth = errLower.includes("birth");
     margin: 0 0 0.65rem;
   }
   .intake-hint { margin: 0.3rem 0 0; font-size: 0.82rem; }
+  .name-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
+  @media (max-width: 480px) { .name-pair { grid-template-columns: 1fr; } }
   .opt { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
   .path-grid {
     display: grid;
@@ -416,9 +441,24 @@ const invalidMonth = errLower.includes("birth");
   const errorEl = document.getElementById("intake-error");
   if (errorEl) {
     const clinicInvalid = clinicInput?.getAttribute("aria-invalid") === "true";
-    const legal = document.getElementById("legalName") as HTMLInputElement | null;
+    const first = document.getElementById("legalFirstName") as HTMLInputElement | null;
+    const last = document.getElementById("legalLastName") as HTMLInputElement | null;
     const month = document.getElementById("birthMonth") as HTMLSelectElement | null;
-    const target = clinicInvalid ? clinicInput : legal?.getAttribute("aria-invalid") === "true" ? legal : month?.getAttribute("aria-invalid") === "true" ? month : legal;
+    const invalid = (el: HTMLInputElement | null) => el?.getAttribute("aria-invalid") === "true";
+    const target = clinicInvalid ? clinicInput : invalid(first) ? first : invalid(last) ? last : month?.getAttribute("aria-invalid") === "true" ? month : first;
     target?.focus();
   }
+
+  // Live preview of exactly what the certificate will print.
+  const firstIn = document.getElementById("legalFirstName") as HTMLInputElement | null;
+  const lastIn = document.getElementById("legalLastName") as HTMLInputElement | null;
+  const preview = document.getElementById("cert-name-preview");
+  function showPreview() {
+    if (!preview) return;
+    const full = `${firstIn?.value ?? ""} ${lastIn?.value ?? ""}`.replace(/\s+/g, " ").trim();
+    preview.textContent = full ? `Your certificate will read: ${full}` : "";
+  }
+  firstIn?.addEventListener("input", showPreview);
+  lastIn?.addEventListener("input", showPreview);
+  showPreview();
 </script>

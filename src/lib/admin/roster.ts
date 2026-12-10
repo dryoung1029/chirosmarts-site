@@ -16,6 +16,7 @@ import type { Db } from "@/db/client";
 import { schema } from "@/db/client";
 import { coverageFromHeartbeats, courseGate, creditedSeconds, type Coverage } from "@/lib/seat-time";
 import { getAudience, type MailStatus } from "@/lib/audience";
+import { looksIncomplete } from "@/lib/legal-name";
 
 const HEARTBEAT = "lesson_heartbeat";
 const DAY = 86400000;
@@ -31,7 +32,8 @@ export type Flag =
   | "exam_ready"
   | "exam_failed_twice"
   | "passed_no_cert"
-  | "no_legal_name";
+  | "no_legal_name"
+  | "name_incomplete";
 
 /** Flags that mean "someone should do something". */
 export const ATTENTION: Flag[] = [
@@ -41,6 +43,7 @@ export const ATTENTION: Flag[] = [
   "exam_failed_twice",
   "passed_no_cert",
   "no_legal_name",
+  "name_incomplete",
 ];
 
 export const FLAG_LABEL: Record<Flag, string> = {
@@ -51,6 +54,7 @@ export const FLAG_LABEL: Record<Flag, string> = {
   exam_failed_twice: "Failed exam 2+",
   passed_no_cert: "Passed, no certificate",
   no_legal_name: "No legal name",
+  name_incomplete: "Last name missing?",
 };
 
 export const FLAG_HELP: Record<Flag, string> = {
@@ -61,6 +65,7 @@ export const FLAG_HELP: Record<Flag, string> = {
   exam_failed_twice: "Two or more failed final-exam attempts and no pass yet.",
   passed_no_cert: "Passed the final exam but has no issued certificate for that course.",
   no_legal_name: "Enrolled, but no legal name on file, so a certificate can't be issued.",
+  name_incomplete: "Legal name is a single word, so a certificate would print only that. Fix it on their page (or ask them to, from their dashboard).",
 };
 
 export interface RosterCourse {
@@ -285,6 +290,7 @@ export async function buildRoster(
     if (courses.some((c) => c.finalPassed && !c.hasCert)) flags.push("passed_no_cert");
     if (u.intakeCompletedAt && !u.legalName?.trim() && courses.some((c) => c.status !== "refunded"))
       flags.push("no_legal_name");
+    if (u.intakeCompletedAt && looksIncomplete(u.legalName)) flags.push("name_incomplete");
 
     return {
       id: u.id,

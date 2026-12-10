@@ -296,8 +296,8 @@ const resources = (await listCourseResources(db, course.id)).filter(
         <p style="margin-top:0">
           You passed the final exam, but we need your full legal name before we
           can issue your certificate.{" "}
-          <a href="/intake">Add your legal name</a> and it will be issued
-          automatically.
+          <a href={`/dashboard?next=${encodeURIComponent(`/learn/${course.slug}`)}#legal-name`}>Add your legal name</a>{" "}
+          and you'll come straight back here, where it's issued automatically.
         </p>
       </div>
     )

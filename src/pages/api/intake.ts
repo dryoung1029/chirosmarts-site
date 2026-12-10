@@ -12,10 +12,14 @@ import { LEGAL } from "@/config/legal";
 import { syncUserToBrevo } from "@/lib/brevo";
 import { sendWelcomeEmail } from "@/lib/email/flows";
 import { notifyAdmins } from "@/lib/email/admin-notify";
+import { composeLegalName, legalNameFields } from "@/lib/legal-name";
+import { escapeHtml } from "@/lib/html";
 
 const intakeSchema = z
   .object({
-    legalName: z.string().trim().min(1, "Please enter your legal name."),
+    // Required first + last (a single box let people enter only a first name,
+    // which then printed alone on their certificate). Combined below.
+    ...legalNameFields,
     displayName: z.string().trim().optional(),
     path: z.enum(["initial", "renewal", "clinic_owner"]),
     birthMonth: z.coerce.number().int().min(1).max(12),
@@ -34,6 +38,11 @@ const intakeSchema = z
 export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const user = locals.user;
   if (!user) return redirect("/login", 302);
+  // Intake runs ONCE. Re-running it would re-send the welcome email, re-alert
+  // admins, rebuild the roadmap, possibly create a second clinic, and reset
+  // marketing consent to the pre-ticked box. Name changes go through
+  // /api/account/name instead.
+  if (user.intakeCompletedAt) return redirect("/dashboard", 303);
 
   const env = locals.runtime.env;
   const db = getDb(env);
@@ -45,12 +54,13 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     return redirect(`/intake?error=${encodeURIComponent(msg)}`, 303);
   }
   const d = parsed.data;
+  const legalName = composeLegalName(d.legalFirstName, d.legalLastName);
   const consented = d.marketingConsent === "yes";
 
   await db
     .update(schema.users)
     .set({
-      legalName: d.legalName,
+      legalName,
       displayName: d.displayName || null,
       birthMonth: d.birthMonth,
       clinicName: d.clinicName || null,
@@ -86,7 +96,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
     await notifyAdmins(env, {
       subject: `New clinic: ${clinic.name}`,
       lines: [
-        `<strong>${d.legalName}</strong> (${user.email}) created the clinic <strong>${clinic.name}</strong>.`,
+        `<strong>${escapeHtml(legalName)}</strong> (${escapeHtml(user.email)}) created the clinic <strong>${escapeHtml(clinic.name)}</strong>.`,
         "They can now buy training seats and invite their CAs.",
       ],
       ctaPath: "/admin/students",
@@ -103,10 +113,10 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const pathLabel =
     d.path === "clinic_owner" ? "Clinic owner" : d.path === "renewal" ? "Renewal" : "Initial certification";
   await notifyAdmins(env, {
-    subject: `New student: ${d.legalName}`,
+    subject: `New student: ${legalName}`,
     lines: [
-      `<strong>${d.legalName}</strong> just signed up (${user.email}).`,
-      `Path: ${pathLabel}${d.clinicName ? ` · Clinic: ${d.clinicName}` : ""}`,
+      `<strong>${escapeHtml(legalName)}</strong> just signed up (${escapeHtml(user.email)}).`,
+      `Path: ${pathLabel}${d.clinicName ? ` · Clinic: ${escapeHtml(d.clinicName)}` : ""}`,
       consented ? "Opted in to marketing." : "Did not opt in to marketing.",
     ],
     ctaPath: "/admin/students",
@@ -130,7 +140,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
 
   // Welcome email (lifecycle flow, step 1) — best-effort, never blocks signup.
   try {
-    await sendWelcomeEmail(env, { to: user.email, name: (d.displayName || d.legalName || "").split(" ")[0] });
+    await sendWelcomeEmail(env, { to: user.email, name: d.displayName || d.legalFirstName });
   } catch {
     /* non-blocking */
   }

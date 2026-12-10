@@ -6,6 +6,7 @@ import { getDb, schema } from "@/db/client";
 import { eq } from "drizzle-orm";
 import { getUserRoadmap } from "@/lib/roadmap";
 import { isSuppressed } from "@/lib/email-prefs";
+import { looksIncomplete, splitLegalName } from "@/lib/legal-name";
 
 const user = Astro.locals.user!;
 const env = Astro.locals.runtime.env;
@@ -40,6 +41,17 @@ const activeCourses = myCourses.filter(
 const justTransferred = Astro.url.searchParams.get("transferred") === "1";
 const readOnlyBlocked =
   Astro.url.searchParams.get("impersonation_readonly") === "1";
+
+// Name on the certificate. Opens itself when the stored name is blank or a
+// single word, or when the student was sent here to fix it.
+const nameSaved = Astro.url.searchParams.get("name_saved") === "1";
+const nameError = Astro.url.searchParams.get("name_error");
+const nameNextRaw = Astro.url.searchParams.get("next") ?? "";
+const nameNext = /^\/learn\/[A-Za-z0-9_-]+\/?$/.test(nameNextRaw) ? nameNextRaw : "";
+const nameParts = splitLegalName(user.legalName || "");
+const nameMissing = !user.legalName?.trim();
+const nameIncomplete = nameMissing || looksIncomplete(user.legalName);
+const nameOpen = nameIncomplete || nameSaved || !!nameError || !!nameNext;
 
 // Email preferences (marketing only; account mail always sends).
 const prefsJustChanged = Astro.url.searchParams.get("prefs");
@@ -115,6 +127,42 @@ const months = [
 
   <RoadmapList roadmap={roadmap} />
 
+  <details class="panel name-panel" id="legal-name" open={nameOpen}>
+    <summary><h2>Name on your certificate</h2>
+      {!nameOpen && <span class="muted"> · {user.legalName}</span>}
+    </summary>
+    {nameIncomplete && !nameSaved && (
+      <p class="notice err" style="margin-top:0">
+        {nameMissing
+          ? "We don't have your legal name yet, so we can't issue your certificate."
+          : `Your certificate would read just “${user.legalName}”. Please add your last name.`}
+      </p>
+    )}
+    {nameSaved && <p style="color:var(--ok);margin-top:0">Saved. Future certificates will use this name.</p>}
+    {nameError && <p class="notice err" style="margin-top:0">{nameError}</p>}
+    <form method="POST" action="/api/account/name" style="margin:0">
+      {nameNext && <input type="hidden" name="next" value={nameNext} />}
+      <div class="name-pair">
+        <div>
+          <label for="legalFirstName">Legal first name</label>
+          <input id="legalFirstName" name="legalFirstName" type="text" required maxlength="80"
+            autocomplete="given-name" spellcheck="false" value={nameParts.first} />
+        </div>
+        <div>
+          <label for="legalLastName">Legal last name</label>
+          <input id="legalLastName" name="legalLastName" type="text" required maxlength="80"
+            autocomplete="family-name" spellcheck="false" value={nameParts.last} />
+        </div>
+      </div>
+      <p class="muted" style="font-size:0.85rem;margin:0.4rem 0 0.75rem">
+        Use the name on your OBCE paperwork. A certificate you've already
+        received keeps the name it was issued with. If one needs correcting,
+        we'll reissue it for you.
+      </p>
+      <button type="submit" style="margin:0">Save name</button>
+    </form>
+  </details>
+
   <div class="panel" id="email-prefs">
     <h2 style="margin-top:0">Email preferences</h2>
     {prefsJustChanged && (
@@ -135,4 +183,13 @@ const months = [
       </button>
     </form>
   </div>
+  <style>
+    .name-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
+    .name-pair input { width: 100%; }
+    @media (max-width: 480px) { .name-pair { grid-template-columns: 1fr; } }
+    .name-panel > summary { cursor: pointer; list-style: none; }
+    .name-panel > summary::-webkit-details-marker { display: none; }
+    .name-panel > summary h2 { display: inline; margin: 0; font-size: 1.15rem; }
+    .name-panel[open] > summary { margin-bottom: 0.75rem; }
+  </style>
 </Layout>

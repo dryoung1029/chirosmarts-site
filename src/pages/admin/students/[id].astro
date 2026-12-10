@@ -11,6 +11,7 @@ import { formatPacific } from "@/lib/time";
 import { isAdminEmail } from "@/lib/admin";
 import { getMailingStatus, STATUS_HELP, STATUS_LABEL } from "@/lib/audience";
 import { lastPrefEvent } from "@/lib/email-prefs";
+import { looksIncomplete, splitLegalName } from "@/lib/legal-name";
 import { ago, ATTENTION, buildRoster, FLAG_HELP, FLAG_LABEL } from "@/lib/admin/roster";
 
 const db = getDb(Astro.locals.runtime.env);
@@ -82,6 +83,10 @@ const isSiteAdmin =
 // the Students list, so the two never disagree.
 const [summary] = await buildRoster(db, { userId, withMailing: false });
 const attention = summary?.flags.filter((fl) => ATTENTION.includes(fl)) ?? [];
+
+// Legal-name editor prefill + "is it complete?" hint.
+const nameParts = splitLegalName(student.legalName || "");
+const nameIncomplete = !student.legalName?.trim() || looksIncomplete(student.legalName);
 
 // Marketing-list status (same rules as Admin → Audience).
 const mailing = await getMailingStatus(db, student.email).catch(() => null);
@@ -168,6 +173,34 @@ const lastPref = await lastPrefEvent(db, student.email).catch(() => null);
   {flashError && (
     <div class="panel" style="border-color:var(--danger);color:var(--danger)">{flashError}</div>
   )}
+
+  <details class="panel fold" open={nameIncomplete}>
+    <summary><h2>Legal name</h2> <span class="muted" style="font-size:0.9rem">({student.legalName?.trim() || "none"}{nameIncomplete ? ", incomplete" : ""})</span></summary>
+    <p class="muted" style="margin-top:0;font-size:0.9rem">
+      Printed on certificates. Changing it doesn't alter certificates already
+      issued (they keep the name they were issued with); press <strong>Reissue</strong>
+      on a certificate below to print it with the corrected name. Students can
+      also change this themselves from their dashboard.
+    </p>
+    <form method="POST" action={`/api/admin/users/${userId}/name`} style="margin:0">
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+        <div style="flex:1 1 12rem">
+          <label style="margin:0">Legal first name</label>
+          <input type="text" name="legalFirstName" required maxlength="80" value={nameParts.first} style="width:100%" />
+        </div>
+        <div style="flex:1 1 12rem">
+          <label style="margin:0">Legal last name</label>
+          <input type="text" name="legalLastName" required maxlength="80" value={nameParts.last} style="width:100%" />
+        </div>
+      </div>
+      <div style="margin-top:0.5rem">
+        <label style="margin:0">Reason (recorded)</label>
+        <input type="text" name="reason" required placeholder="e.g. student emailed: last name was missing"
+          style="width:100%;max-width:32rem" />
+      </div>
+      <button type="submit" style="margin:0.6rem 0 0">Save legal name</button>
+    </form>
+  </details>
 
   {!isSiteAdmin && (
     <details class="panel fold">
